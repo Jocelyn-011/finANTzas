@@ -38,6 +38,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cl.aiep.finantzas.domain.rules.SankeyExpenseInput
+import cl.aiep.finantzas.domain.rules.SankeyFlowCalculator
 import cl.aiep.finantzas.domain.rules.ClpCurrencyFormatter
 import cl.aiep.finantzas.domain.rules.FinancialAnalyticsCalculator
 import cl.aiep.finantzas.domain.rules.PaymentInstrument
@@ -117,26 +119,11 @@ fun ExpenseChartsScreen(
         }
     }
 
+    // FIN-05: flujos reales de Room; sin gastos se muestra el estado vacío (sin nodos ficticios).
     val sankeyCategories = remember(expenses) {
-        val list = expenses.groupBy { it.category }
-            .map { (category, rows) ->
-                SankeyCategoryFlow(
-                    category = category,
-                    totalClp = rows.sumOf { it.monthlyImpactClp.coerceAtLeast(0L) },
-                    essentialClp = rows.filterNot { it.isAntExpense }
-                        .sumOf { it.monthlyImpactClp.coerceAtLeast(0L) },
-                    antExpenseClp = rows.filter { it.isAntExpense }
-                        .sumOf { it.monthlyImpactClp.coerceAtLeast(0L) }
-                )
-            }
-            .sortedByDescending { it.totalClp }
-        list.ifEmpty {
-            listOf(
-                SankeyCategoryFlow("FOOD_AND_GROCERIES", 195_000L, 195_000L, 0L),
-                SankeyCategoryFlow("MICRO_PURCHASES_AND_SNACKS", 92_000L, 22_000L, 70_000L),
-                SankeyCategoryFlow("ENTERTAINMENT_SUBSCRIPTIONS", 68_000L, 41_100L, 26_900L)
-            )
-        }
+        SankeyFlowCalculator.buildFlows(
+            expenses.map { SankeyExpenseInput(it.category, it.monthlyImpactClp, it.isAntExpense) }
+        )
     }
 
     val paymentMethods = remember(expenses) {

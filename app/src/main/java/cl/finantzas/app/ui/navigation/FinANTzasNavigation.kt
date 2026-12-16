@@ -69,6 +69,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import cl.aiep.finantzas.domain.rules.SankeyExpenseInput
+import cl.aiep.finantzas.domain.rules.SankeyFlowCalculator
 import cl.finantzas.app.data.local.database.FinantzasDatabase
 import cl.finantzas.app.data.local.database.SecureDatabaseProvider
 import cl.finantzas.app.data.repository.BudgetRepository
@@ -79,7 +81,6 @@ import cl.finantzas.app.ui.components.ExpenseDemoScreen
 import cl.finantzas.app.ui.components.HomeScreen
 import cl.finantzas.app.ui.components.KpiCards
 import cl.finantzas.app.ui.components.NfcWalletScreen
-import cl.finantzas.app.ui.components.SankeyCategoryFlow
 import cl.finantzas.app.ui.components.SankeyDiagramCanvas
 import cl.finantzas.app.ui.components.SavingsSimulatorScreen
 import cl.finantzas.app.ui.components.SettingsScreen
@@ -215,26 +216,11 @@ private fun TabletDashboardLayout(
     val dashboardState by expenseViewModel.uiState.collectAsState()
     val expenses by expenseViewModel.expenses.collectAsState()
 
+    // FIN-05: flujos reales de Room; sin gastos se muestra el estado vacío (sin nodos ficticios).
     val sankeyCategories = remember(expenses) {
-        val grouped = expenses.groupBy { it.category }
-            .map { (category, rows) ->
-                SankeyCategoryFlow(
-                    category = category,
-                    totalClp = rows.sumOf { it.monthlyImpactClp.coerceAtLeast(0L) },
-                    essentialClp = rows.filterNot { it.isAntExpense }
-                        .sumOf { it.monthlyImpactClp.coerceAtLeast(0L) },
-                    antExpenseClp = rows.filter { it.isAntExpense }
-                        .sumOf { it.monthlyImpactClp.coerceAtLeast(0L) }
-                )
-            }
-            .sortedByDescending { it.totalClp }
-        grouped.ifEmpty {
-            listOf(
-                SankeyCategoryFlow("FOOD_AND_GROCERIES", 420_000L, 350_000L, 70_000L),
-                SankeyCategoryFlow("MICRO_PURCHASES_AND_SNACKS", 135_900L, 40_000L, 95_900L),
-                SankeyCategoryFlow("ENTERTAINMENT_SUBSCRIPTIONS", 85_000L, 60_000L, 25_000L)
-            )
-        }
+        SankeyFlowCalculator.buildFlows(
+            expenses.map { SankeyExpenseInput(it.category, it.monthlyImpactClp, it.isAntExpense) }
+        )
     }
 
     Row(

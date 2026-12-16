@@ -3,6 +3,7 @@ package cl.finantzas.app.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,20 +32,16 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cl.aiep.finantzas.domain.rules.ClpCurrencyFormatter
+import cl.aiep.finantzas.domain.rules.SankeyCategoryFlow
+import cl.aiep.finantzas.domain.rules.SankeyFlowCalculator
+import cl.aiep.finantzas.domain.rules.SankeyLayout
 import cl.finantzas.app.ui.theme.DarkPetrolBorder
 import cl.finantzas.app.ui.theme.DarkPetrolCard
 import cl.finantzas.app.ui.theme.LocalFinANTzasDarkTheme
-import kotlin.math.roundToInt
-
-internal data class SankeyCategoryFlow(
-    val category: String,
-    val totalClp: Long,
-    val essentialClp: Long,
-    val antExpenseClp: Long
-)
 
 private val MintIncomeColor = Color(0xFF34D399)
 private val SkyCenterNodeColor = Color(0xFF7DD3FC)
@@ -64,9 +61,10 @@ internal fun SankeyDiagramCanvas(
     val textColor = MaterialTheme.colorScheme.onSurface
 
     val positiveCategories = categories.filter { it.totalClp > 0L }
-    val total = positiveCategories.sumOf { it.totalClp }
-    val essentialTotal = positiveCategories.sumOf { it.essentialClp }
-    val antExpenseTotal = positiveCategories.sumOf { it.antExpenseClp }
+    val layout = SankeyFlowCalculator.computeLayout(positiveCategories)
+    val total = layout.totalClp
+    val essentialTotal = layout.essentialTotalClp
+    val antExpenseTotal = layout.antExpenseTotalClp
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -99,66 +97,66 @@ internal fun SankeyDiagramCanvas(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Ingresos (${ClpCurrencyFormatter.formatClp(total)})",
-                    color = textColor,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    text = "Flujo Central",
-                    color = textColor,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    text = "Gastos / Ahorros",
-                    color = textColor,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            }
+            if (layout.isEmpty) {
+                SankeyEmptyState(textColor = textColor, borderColor = borderColor)
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Ingresos (${ClpCurrencyFormatter.formatClp(total)})",
+                        color = textColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "Flujo Central",
+                        color = textColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "Gastos / Ahorros",
+                        color = textColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
 
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(210.dp)
-            ) {
-                drawThreeStageSankeyFlows(
-                    categories = positiveCategories,
-                    total = total,
-                    antExpenseTotal = antExpenseTotal
-                )
-            }
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(210.dp)
+                ) {
+                    drawThreeStageSankeyFlows(layout = layout)
+                }
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                SankeyLegendRow(
-                    color = CoralAntNodeColor,
-                    label = "Gastos / Fuga Hormiga",
-                    amount = antExpenseTotal,
-                    total = total,
-                    textColor = textColor
-                )
-                SankeyLegendRow(
-                    color = EmeraldSavingsColor,
-                    label = "Ahorros / Gasto Esencial",
-                    amount = essentialTotal,
-                    total = total,
-                    textColor = textColor
-                )
-                positiveCategories.forEach { category ->
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SankeyLegendRow(
-                        color = MintIncomeColor,
-                        label = category.category.toExpenseCategoryLabel(),
-                        amount = category.totalClp,
+                        color = CoralAntNodeColor,
+                        label = "Gastos / Fuga Hormiga",
+                        amount = antExpenseTotal,
                         total = total,
                         textColor = textColor
                     )
+                    SankeyLegendRow(
+                        color = EmeraldSavingsColor,
+                        label = "Ahorros / Gasto Esencial",
+                        amount = essentialTotal,
+                        total = total,
+                        textColor = textColor
+                    )
+                    positiveCategories.forEach { category ->
+                        SankeyLegendRow(
+                            color = MintIncomeColor,
+                            label = category.category.toExpenseCategoryLabel(),
+                            amount = category.totalClp,
+                            total = total,
+                            textColor = textColor
+                        )
+                    }
                 }
             }
         }
@@ -173,17 +171,16 @@ private fun SankeyLegendRow(
     total: Long,
     textColor: Color
 ) {
-    val percentage = if (total > 0L) {
-        ((amount.toDouble() / total.toDouble()) * 100.0).roundToInt()
-    } else {
-        0
-    }
+    val percentage = SankeyFlowCalculator.percentage(amount, total)
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.weight(1f).padding(end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Box(
                 modifier = Modifier
                     .size(9.dp)
@@ -206,13 +203,38 @@ private fun SankeyLegendRow(
     }
 }
 
-private fun DrawScope.drawThreeStageSankeyFlows(
-    categories: List<SankeyCategoryFlow>,
-    total: Long,
-    antExpenseTotal: Long
-) {
-    if (total <= 0L || size.width <= 0f || size.height <= 0f) return
+/** Estado vacío: se muestra cuando no hay gastos reales en Room (sin nodos ficticios). */
+@Composable
+private fun SankeyEmptyState(textColor: Color, borderColor: Color) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(120.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .border(BorderStroke(1.dp, borderColor), RoundedCornerShape(12.dp))
+            .padding(16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = SANKEY_EMPTY_MESSAGE,
+            color = textColor.copy(alpha = 0.8f),
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center
+        )
+    }
+}
 
+internal const val SANKEY_EMPTY_MESSAGE = "Registra gastos para visualizar el flujo Sankey de tu dinero"
+
+/**
+ * Dibuja categorías -> flujo central -> {Gasto Hormiga, Gasto Esencial}.
+ * Alturas y espesores de las curvas son proporcionales exactos al totalClp real;
+ * un nodo de salida con 0 CLP no se dibuja (caso 100 % esencial o 100 % hormiga).
+ */
+private fun DrawScope.drawThreeStageSankeyFlows(layout: SankeyLayout) {
+    if (layout.isEmpty || size.width <= 0f || size.height <= 0f) return
+
+    val categoryCount = layout.categoryFractions.size
     val topPadding = 8.dp.toPx()
     val plotHeight = (size.height - topPadding * 2f).coerceAtLeast(1f)
     val barWidth = 8.dp.toPx()
@@ -221,8 +243,8 @@ private fun DrawScope.drawThreeStageSankeyFlows(
     val midX = size.width * 0.48f
     val rightX = size.width - barWidth - 4.dp.toPx()
 
-    val leftGap = if (categories.size > 1) 10.dp.toPx() else 0f
-    val totalLeftGaps = leftGap * (categories.size - 1).coerceAtLeast(0)
+    val leftGap = if (categoryCount > 1) 10.dp.toPx() else 0f
+    val totalLeftGaps = leftGap * (categoryCount - 1).coerceAtLeast(0)
     val usableLeftHeight = (plotHeight - totalLeftGaps).coerceAtLeast(1f)
 
     val midHeight = plotHeight * 0.78f
@@ -231,10 +253,9 @@ private fun DrawScope.drawThreeStageSankeyFlows(
     var leftCursor = topPadding
     var midInCursor = midTop
 
-    categories.forEachIndexed { index, category ->
-        val fraction = safeFraction(category.totalClp, total)
-        val nodeHeight = (usableLeftHeight * fraction).coerceAtLeast(6.dp.toPx())
-        val targetMidHeight = (midHeight * fraction).coerceAtLeast(4.dp.toPx())
+    layout.categoryFractions.forEachIndexed { index, fraction ->
+        val nodeHeight = (usableLeftHeight * fraction).coerceAtLeast(1f)
+        val targetMidHeight = midHeight * fraction
 
         val ribbonColor = if (index % 2 == 0) {
             SkyCenterNodeColor.copy(alpha = 0.38f)
@@ -264,52 +285,55 @@ private fun DrawScope.drawThreeStageSankeyFlows(
         midInCursor += targetMidHeight
     }
 
-    val rightGap = 16.dp.toPx()
+    val hasAnt = layout.antFraction > 0f
+    val hasEssential = layout.essentialFraction > 0f
+    val rightGap = if (hasAnt && hasEssential) 16.dp.toPx() else 0f
     val usableRightHeight = (plotHeight - rightGap).coerceAtLeast(1f)
 
-    val antFraction = safeFraction(antExpenseTotal, total).coerceIn(0.15f, 0.85f)
-    val essentialFraction = (1f - antFraction).coerceIn(0.15f, 0.85f)
+    val topOutHeight = usableRightHeight * layout.antFraction
+    val bottomOutHeight = usableRightHeight * layout.essentialFraction
 
-    val topOutHeight = usableRightHeight * antFraction
-    val bottomOutHeight = usableRightHeight * essentialFraction
-
-    val midAntHeight = midHeight * antFraction
+    val midAntHeight = midHeight * layout.antFraction
     val midEssentialHeight = midHeight - midAntHeight
 
-    drawSankeyRibbon(
-        startX = midX + barWidth,
-        endX = rightX,
-        startTop = midTop,
-        startBottom = midTop + midAntHeight,
-        endTop = topPadding,
-        endBottom = topPadding + topOutHeight,
-        color = SlateBlueRibbonColor.copy(alpha = 0.45f)
-    )
-    drawRoundRect(
-        color = CoralAntNodeColor,
-        topLeft = Offset(rightX, topPadding),
-        size = Size(barWidth, topOutHeight),
-        cornerRadius = CornerRadius(3.dp.toPx()),
-        style = Fill
-    )
+    if (hasAnt) {
+        drawSankeyRibbon(
+            startX = midX + barWidth,
+            endX = rightX,
+            startTop = midTop,
+            startBottom = midTop + midAntHeight,
+            endTop = topPadding,
+            endBottom = topPadding + topOutHeight,
+            color = SlateBlueRibbonColor.copy(alpha = 0.45f)
+        )
+        drawRoundRect(
+            color = CoralAntNodeColor,
+            topLeft = Offset(rightX, topPadding),
+            size = Size(barWidth, topOutHeight),
+            cornerRadius = CornerRadius(3.dp.toPx()),
+            style = Fill
+        )
+    }
 
-    val bottomOutTop = topPadding + topOutHeight + rightGap
-    drawSankeyRibbon(
-        startX = midX + barWidth,
-        endX = rightX,
-        startTop = midTop + midAntHeight,
-        startBottom = midTop + midAntHeight + midEssentialHeight,
-        endTop = bottomOutTop,
-        endBottom = bottomOutTop + bottomOutHeight,
-        color = EmeraldSavingsColor.copy(alpha = 0.55f)
-    )
-    drawRoundRect(
-        color = EmeraldSavingsColor,
-        topLeft = Offset(rightX, bottomOutTop),
-        size = Size(barWidth, bottomOutHeight),
-        cornerRadius = CornerRadius(3.dp.toPx()),
-        style = Fill
-    )
+    if (hasEssential) {
+        val bottomOutTop = topPadding + topOutHeight + rightGap
+        drawSankeyRibbon(
+            startX = midX + barWidth,
+            endX = rightX,
+            startTop = midTop + midAntHeight,
+            startBottom = midTop + midAntHeight + midEssentialHeight,
+            endTop = bottomOutTop,
+            endBottom = bottomOutTop + bottomOutHeight,
+            color = EmeraldSavingsColor.copy(alpha = 0.55f)
+        )
+        drawRoundRect(
+            color = EmeraldSavingsColor,
+            topLeft = Offset(rightX, bottomOutTop),
+            size = Size(barWidth, bottomOutHeight),
+            cornerRadius = CornerRadius(3.dp.toPx()),
+            style = Fill
+        )
+    }
 
     drawRoundRect(
         color = SkyCenterNodeColor,
@@ -339,9 +363,6 @@ private fun DrawScope.drawSankeyRibbon(
     }
     drawPath(path, color)
 }
-
-private fun safeFraction(amount: Long, total: Long): Float =
-    if (total > 0L) (amount.coerceAtLeast(0L).toDouble() / total.toDouble()).toFloat() else 0f
 
 internal fun String.toExpenseCategoryLabel(): String = when (uppercase()) {
     "HOUSING_AND_UTILITIES" -> "Vivienda y servicios"
